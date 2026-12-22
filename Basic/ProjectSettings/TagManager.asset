@@ -9,6 +9,7 @@ TagManager:
   - Ground
   - DrumCan
   - Object
+  - Enenmy
   layers:
   - Default
   - TransparentFX
