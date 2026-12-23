@@ -10,12 +10,12 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 461c109e1bff2be4c833f30179a5fe47, type: 3}
-  m_Name: AICar_2D_1_Data
+  m_Name: AICar_2D_2_Data
   m_EditorClassIdentifier: Assembly-CSharp::RacingCarData
-  acceleration: 12.7
-  maxSpeed: 21.4
-  turnSpeed: 110
-  maxFuel: 158
-  driftAbility: 0.6
-  startingHeadStart: 3.5
+  acceleration: 12.1
+  maxSpeed: 24.5
+  turnSpeed: 132
+  maxFuel: 193
+  driftAbility: 0.42
+  startingHeadStart: 1.9
   targetLaps: 3

@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+[DisallowMultipleComponent]
 public class RacingCarSimulator2D : MonoBehaviour
 {
     [Header("조작 모드 설정")]
@@ -8,18 +9,18 @@ public class RacingCarSimulator2D : MonoBehaviour
     public bool isPlayerControlled = false;
 
     [Header("New Input System 액션 설정")]
-    [Tooltip("이동(가속/감속/조향) 2D Vector 액션. 비워두면 Start에서 WASD/방향키/게임패드 스틱 바인딩이 자동 생성됩니다.")]
+    [Tooltip("이동(가속/감속/조향) 2D Vector 액션. 프리팹에서 커스텀 바인딩을 저장하거나 비워두면 Start에서 자동 생성됩니다.")]
     public InputAction moveAction;
 
-    [Tooltip("드리프트 Button 액션. 비워두면 Start에서 Space/LeftShift/게임패드 버튼 바인딩이 자동 생성됩니다.")]
+    [Tooltip("드리프트 Button 액션. 프리팹에서 커스텀 바인딩을 저장하거나 비워두면 Start에서 자동 생성됩니다.")]
     public InputAction driftAction;
 
     [Header("자동차 데이터 에셋 (ScriptableObject)")]
     [Tooltip("차량별 고유 스탯이 저장된 RacingCarData 에셋")]
     public RacingCarData carData;
 
-    [Header("2D 트랙 벽 감지 설정 (AI 모드용)")]
-    [Tooltip("트랙 벽이 속한 레이어 (벽 콜라이더 감지용)")]
+    [Header("2D 트랙 벽 및 방해물 감지 설정")]
+    [Tooltip("트랙 벽 및 방해물 콜라이더가 속한 레이어")]
     public LayerMask wallLayer = ~0;
 
     [Header("실시간 시뮬레이션 상태 (읽기 전용 확인용)")]
@@ -44,7 +45,7 @@ public class RacingCarSimulator2D : MonoBehaviour
 
     void Start()
     {
-        // 1. New Input System InputAction 바인딩 자동 초기화 및 활성화 (Start 함수 내부 처리)
+        // 1. New Input System InputAction 바인딩 자동 초기화 및 활성화
         if (moveAction == null || moveAction.bindings.Count == 0)
         {
             moveAction = new InputAction("Move", InputActionType.Value);
@@ -142,48 +143,66 @@ public class RacingCarSimulator2D : MonoBehaviour
 
         if (isPlayerControlled)
         {
-            // [New Input System 플레이어 직접 조작 모드]
             if (moveAction != null && !moveAction.enabled) moveAction.Enable();
             if (driftAction != null && !driftAction.enabled) driftAction.Enable();
 
             Vector2 moveInput = (moveAction != null) ? moveAction.ReadValue<Vector2>() : Vector2.zero;
             throttleInput = moveInput.y;
-            steerDirection = -moveInput.x; // 2D Z축 회전: 좌회전(+), 우회전(-)
+            steerDirection = -moveInput.x;
             wantDrift = (driftAction != null) && driftAction.IsPressed();
         }
         else
         {
-            // [AI 자율 주행 시뮬레이터 모드] 전방/좌우 2D 레이캐스트 벽 감지
             throttleInput = 1f;
-            float sensorLength = 8f;
+            float sensorLength = 8.5f;
             Vector2 origin = transform.position;
             Vector2 forwardDir = transform.up;
-            Vector2 leftDir = Quaternion.Euler(0f, 0f, 30f) * forwardDir;
-            Vector2 rightDir = Quaternion.Euler(0f, 0f, -30f) * forwardDir;
+
+            Vector2 leftInnerDir = Quaternion.Euler(0f, 0f, 18f) * forwardDir;
+            Vector2 rightInnerDir = Quaternion.Euler(0f, 0f, -18f) * forwardDir;
+            Vector2 leftOuterDir = Quaternion.Euler(0f, 0f, 42f) * forwardDir;
+            Vector2 rightOuterDir = Quaternion.Euler(0f, 0f, -42f) * forwardDir;
 
             RaycastHit2D hitCenter = Physics2D.Raycast(origin, forwardDir, sensorLength, wallLayer);
-            RaycastHit2D hitLeft = Physics2D.Raycast(origin, leftDir, sensorLength * 0.8f, wallLayer);
-            RaycastHit2D hitRight = Physics2D.Raycast(origin, rightDir, sensorLength * 0.8f, wallLayer);
+            RaycastHit2D hitLeftIn = Physics2D.Raycast(origin, leftInnerDir, sensorLength * 0.9f, wallLayer);
+            RaycastHit2D hitRightIn = Physics2D.Raycast(origin, rightInnerDir, sensorLength * 0.9f, wallLayer);
+            RaycastHit2D hitLeftOut = Physics2D.Raycast(origin, leftOuterDir, sensorLength * 0.7f, wallLayer);
+            RaycastHit2D hitRightOut = Physics2D.Raycast(origin, rightOuterDir, sensorLength * 0.7f, wallLayer);
 
-            if (hitCenter.collider != null || hitLeft.collider != null || hitRight.collider != null)
+            float leftWeight = 0f;
+            float rightWeight = 0f;
+
+            if (hitLeftIn.collider != null) leftWeight += (1f - hitLeftIn.fraction) * 1.5f;
+            if (hitLeftOut.collider != null) leftWeight += (1f - hitLeftOut.fraction) * 1.0f;
+            if (hitRightIn.collider != null) rightWeight += (1f - hitRightIn.fraction) * 1.5f;
+            if (hitRightOut.collider != null) rightWeight += (1f - hitRightOut.fraction) * 1.0f;
+
+            if (hitCenter.collider != null || leftWeight > 0.01f || rightWeight > 0.01f)
             {
-                if (hitLeft.collider != null && hitRight.collider == null)
-                    steerDirection = -1f; // 우회전
-                else if (hitRight.collider != null && hitLeft.collider == null)
-                    steerDirection = 1f;  // 좌회전
+                if (Mathf.Abs(leftWeight - rightWeight) > 0.05f)
+                {
+                    steerDirection = (leftWeight > rightWeight) ? -1f : 1f;
+                }
                 else
-                    steerDirection = -1f; // 정면 감지 시 기본 우회전
+                {
+                    float leftSpace = (hitLeftOut.collider != null) ? hitLeftOut.distance : sensorLength;
+                    float rightSpace = (hitRightOut.collider != null) ? hitRightOut.distance : sensorLength;
+                    steerDirection = (leftSpace >= rightSpace) ? 1f : -1f;
+                }
+
+                if (hitCenter.collider != null && hitCenter.distance < 3.5f)
+                {
+                    throttleInput = 0.55f;
+                }
             }
 
-            wantDrift = (Mathf.Abs(steerDirection) > 0.1f && currentSpeed > maxSpeed * 0.6f);
+            wantDrift = (Mathf.Abs(steerDirection) > 0.1f && currentSpeed > maxSpeed * 0.65f);
         }
 
-        // 연료 소모 계산
         float speedRatioForFuel = Mathf.Abs(currentSpeed) / Mathf.Max(1f, maxSpeed);
         float fuelConsumption = (0.2f + speedRatioForFuel * 2.5f) * (1.2f - driftAbility * 0.3f);
         currentFuel -= fuelConsumption * dt;
 
-        // 3. 드리프트 판정 및 목표 속도/회전력 계산
         if (wantDrift && Mathf.Abs(steerDirection) > 0.1f && currentSpeed > maxSpeed * 0.45f)
         {
             isDrifting = true;
@@ -220,7 +239,6 @@ public class RacingCarSimulator2D : MonoBehaviour
             targetSpeed *= 0.8f;
         }
 
-        // 4. 속도 및 Z축 회전 각도 업데이트
         float currentAccel = (Mathf.Abs(throttleInput) > 0.01f) ? acceleration : (acceleration * 0.6f);
         currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, currentAccel * dt);
 
@@ -232,24 +250,18 @@ public class RacingCarSimulator2D : MonoBehaviour
             transform.Rotate(0f, 0f, rotationAmount);
         }
 
-        // 5. 2D 전진/후진 이동 적용
         transform.position += transform.up * currentSpeed * dt;
 
-        // 6. 플레이어 차량 벽 충돌 밀어내기 보정
-        if (isPlayerControlled)
+        Collider2D hitObstacle = Physics2D.OverlapCircle(transform.position, 0.45f, wallLayer);
+        if (hitObstacle != null)
         {
-            Collider2D hitWall = Physics2D.OverlapCircle(transform.position, 0.45f, wallLayer);
-            if (hitWall != null)
-            {
-                Vector2 closestPoint = hitWall.ClosestPoint(transform.position);
-                Vector2 pushDir = ((Vector2)transform.position - closestPoint).normalized;
-                if (pushDir == Vector2.zero) pushDir = -transform.up;
-                transform.position += (Vector3)(pushDir * 0.15f);
-                currentSpeed *= 0.85f;
-            }
+            Vector2 closestPoint = hitObstacle.ClosestPoint(transform.position);
+            Vector2 pushDir = ((Vector2)transform.position - closestPoint).normalized;
+            if (pushDir == Vector2.zero) pushDir = -transform.up;
+            transform.position += (Vector3)(pushDir * 0.18f);
+            currentSpeed *= 0.8f;
         }
 
-        // 7. 트랙 중심(0,0) 기준 회전 각도 누적으로 바퀴 수(Lap) 계산
         float currentAngle = Mathf.Atan2(transform.position.y, transform.position.x) * Mathf.Rad2Deg;
         float deltaAngle = Mathf.DeltaAngle(previousAngle, currentAngle);
         accumulatedAngle += deltaAngle;
